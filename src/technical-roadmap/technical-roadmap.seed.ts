@@ -1,24 +1,30 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { TechnicalRoadmap, TechnicalRoadmapDocument } from './schemas/technical-roadmap.schema';
 
 @Injectable()
 export class SeedingService implements OnModuleInit {
+    private readonly logger = new Logger(SeedingService.name);
+
     constructor(@InjectModel(TechnicalRoadmap.name) private roadmapModel: Model<TechnicalRoadmapDocument>) { }
 
     async onModuleInit() {
-        // Check for the core masterclass entry
-        const masterclassTitle = 'Backend Performance Mastery: Database Optimization & Fast APIs';
-        const exists = await this.roadmapModel.findOne({ title: masterclassTitle }).exec();
+        try {
+            // Check for the core masterclass entry
+            const masterclassTitle = 'Backend Performance Mastery: Database Optimization & Fast APIs';
+            const exists = await this.roadmapModel.findOne({ title: masterclassTitle }).exec();
 
-        if (!exists) {
-            await this.seedMasterclass();
-        }
+            if (!exists) {
+                await this.seedMasterclass();
+            }
 
-        const count = await this.roadmapModel.countDocuments().exec();
-        if (count <= 1) { // If only masterclass exists or nothing exists, seed the others
-            await this.seedInitial();
+            const count = await this.roadmapModel.countDocuments().exec();
+            if (count <= 1) { // If only masterclass exists or nothing exists, seed the others
+                await this.seedInitial();
+            }
+        } catch (err: any) {
+            this.logger.warn(`Skipping technical roadmap seeding on startup: ${err?.message || err}`);
         }
     }
 

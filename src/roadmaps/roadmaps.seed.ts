@@ -1,16 +1,22 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Roadmap, RoadmapDocument } from './schemas/roadmap.schema';
 
 @Injectable()
 export class RoadmapSeedingService implements OnModuleInit {
+    private readonly logger = new Logger(RoadmapSeedingService.name);
+
     constructor(@InjectModel(Roadmap.name) private roadmapModel: Model<RoadmapDocument>) { }
 
     async onModuleInit() {
-        const count = await this.roadmapModel.countDocuments().exec();
-        if (count === 0) {
-            await this.seed();
+        try {
+            const count = await this.roadmapModel.countDocuments().exec();
+            if (count === 0) {
+                await this.seed();
+            }
+        } catch (err: any) {
+            this.logger.warn(`Skipping roadmap seeding on startup: ${err?.message || err}`);
         }
     }
 

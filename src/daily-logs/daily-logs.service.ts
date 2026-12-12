@@ -11,26 +11,50 @@ import type { RedisClientType } from 'redis';
 export class DailyLogsService {
     constructor(
         @InjectModel(DailyLog.name) private dailyLogModel: Model<DailyLogDocument>,
-        @Inject(REDIS_CLIENT) private readonly redisClient: RedisClientType
+        @Inject(REDIS_CLIENT) private readonly redisClient: RedisClientType | null
     ) { }
+
+    private isRedisReady(): boolean {
+        return Boolean(this.redisClient && this.redisClient.isOpen);
+    }
 
     private async getCacheKey(userId: string, method: string, params: any = {}): Promise<string> {
         return `user:${userId}:dailylogs:${method}:${JSON.stringify(params)}`;
     }
 
-    private async invalidateUserCache(userId: string): Promise<void> {
-        const keysKey = `user:${userId}:dailylogs:keys`;
-        const keys = await this.redisClient.sMembers(keysKey);
-        if (keys.length > 0) {
-            await this.redisClient.del(keys);
+    private async getCached<T>(key: string): Promise<T | null> {
+        if (!this.isRedisReady()) return null;
+        try {
+            const cachedData = await this.redisClient!.get(key);
+            return cachedData ? (JSON.parse(cachedData) as T) : null;
+        } catch {
+            return null;
         }
-        await this.redisClient.del(keysKey);
+    }
+
+    private async invalidateUserCache(userId: string): Promise<void> {
+        if (!this.isRedisReady()) return;
+        try {
+            const keysKey = `user:${userId}:dailylogs:keys`;
+            const keys = await this.redisClient!.sMembers(keysKey);
+            if (keys.length > 0) {
+                await this.redisClient!.del(keys);
+            }
+            await this.redisClient!.del(keysKey);
+        } catch {
+            // Cache invalidation should not fail mutations if Redis is unavailable
+        }
     }
 
     private async cacheResult(userId: string, key: string, data: any): Promise<void> {
-        const keysKey = `user:${userId}:dailylogs:keys`;
-        await this.redisClient.set(key, JSON.stringify(data), { EX: 3600 }); // 1 hour TTL
-        await this.redisClient.sAdd(keysKey, key);
+        if (!this.isRedisReady()) return;
+        try {
+            const keysKey = `user:${userId}:dailylogs:keys`;
+            await this.redisClient!.set(key, JSON.stringify(data), { EX: 3600 }); // 1 hour TTL
+            await this.redisClient!.sAdd(keysKey, key);
+        } catch {
+            // Cache writes are best-effort
+        }
     }
 
     async create(createDailyLogDto: CreateDailyLogDto, user: User): Promise<DailyLog> {
@@ -71,10 +95,9 @@ export class DailyLogsService {
     }): Promise<DailyLog[]> {
         const userId = user['_id'].toString();
         const cacheKey = await this.getCacheKey(userId, 'findAll', filters);
-        const cachedData = await this.redisClient.get(cacheKey);
-
+        const cachedData = await this.getCached<any>(cacheKey);
         if (cachedData) {
-            return JSON.parse(cachedData);
+            return cachedData;
         }
 
         const query: any = { user: user['_id'] };
@@ -109,10 +132,9 @@ export class DailyLogsService {
     async getStats(user: User): Promise<any> {
         const userId = user['_id'].toString();
         const cacheKey = await this.getCacheKey(userId, 'getStats');
-        const cachedData = await this.redisClient.get(cacheKey);
-
+        const cachedData = await this.getCached<any>(cacheKey);
         if (cachedData) {
-            return JSON.parse(cachedData);
+            return cachedData;
         }
 
         const logs = await this.dailyLogModel.find({ user: user['_id'] }).sort({ date: -1 }).exec();
@@ -189,10 +211,9 @@ export class DailyLogsService {
     async getExecutionStreak(user: User): Promise<{ date: string; value: number }[]> {
         const userId = user['_id'].toString();
         const cacheKey = await this.getCacheKey(userId, 'getExecutionStreak');
-        const cachedData = await this.redisClient.get(cacheKey);
-
+        const cachedData = await this.getCached<any>(cacheKey);
         if (cachedData) {
-            return JSON.parse(cachedData);
+            return cachedData;
         }
 
         const thirtyDaysAgo = new Date();
@@ -233,10 +254,9 @@ export class DailyLogsService {
     async getTimeInvested(user: User): Promise<{ date: string; value: number }[]> {
         const userId = user['_id'].toString();
         const cacheKey = await this.getCacheKey(userId, 'getTimeInvested');
-        const cachedData = await this.redisClient.get(cacheKey);
-
+        const cachedData = await this.getCached<any>(cacheKey);
         if (cachedData) {
-            return JSON.parse(cachedData);
+            return cachedData;
         }
 
         const fourteenDaysAgo = new Date();
@@ -277,10 +297,9 @@ export class DailyLogsService {
     async getNonNegotiablesCompletion(user: User): Promise<{ completedCount: number; totalCount: number }> {
         const userId = user['_id'].toString();
         const cacheKey = await this.getCacheKey(userId, 'getNonNegotiablesCompletion');
-        const cachedData = await this.redisClient.get(cacheKey);
-
+        const cachedData = await this.getCached<any>(cacheKey);
         if (cachedData) {
-            return JSON.parse(cachedData);
+            return cachedData;
         }
 
         const logs = await this.dailyLogModel.find({ user: user['_id'] }).exec();
@@ -309,10 +328,9 @@ export class DailyLogsService {
     async getConsistency(user: User): Promise<{ week: number; value: number }[]> {
         const userId = user['_id'].toString();
         const cacheKey = await this.getCacheKey(userId, 'getConsistency');
-        const cachedData = await this.redisClient.get(cacheKey);
-
+        const cachedData = await this.getCached<any>(cacheKey);
         if (cachedData) {
-            return JSON.parse(cachedData);
+            return cachedData;
         }
 
         const twentySixWeeksAgo = new Date();
@@ -365,10 +383,9 @@ export class DailyLogsService {
 
         const userId = user['_id'].toString();
         const cacheKey = await this.getCacheKey(userId, 'findOne', { id });
-        const cachedData = await this.redisClient.get(cacheKey);
-
+        const cachedData = await this.getCached<any>(cacheKey);
         if (cachedData) {
-            return JSON.parse(cachedData);
+            return cachedData;
         }
 
         const log = await this.dailyLogModel.findOne({ _id: id, user: user['_id'] }).exec();

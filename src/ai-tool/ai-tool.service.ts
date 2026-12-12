@@ -1,19 +1,26 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import OpenAI from 'openai';
 
 @Injectable()
 export class AiToolService {
-    private openai: OpenAI;
+    private openai: OpenAI | null = null;
 
-    constructor(private configService: ConfigService) {
-        this.openai = new OpenAI({
-            apiKey: this.configService.get<string>('OPENAI_API_KEY'),
-        });
+    constructor(private configService: ConfigService) { }
+
+    private getClient(): OpenAI {
+        if (!this.openai) {
+            const apiKey = this.configService.get<string>('OPENAI_API_KEY');
+            if (!apiKey) {
+                throw new ServiceUnavailableException('OPENAI_API_KEY is not configured');
+            }
+            this.openai = new OpenAI({ apiKey });
+        }
+        return this.openai;
     }
 
     async processClientRequirement(requirement: string) {
-        const response = await this.openai.chat.completions.create({
+        const response = await this.getClient().chat.completions.create({
             model: 'gpt-4o',
             messages: [
                 {
@@ -36,7 +43,7 @@ export class AiToolService {
     }
 
     async generateProposal(data: any) {
-        const response = await this.openai.chat.completions.create({
+        const response = await this.getClient().chat.completions.create({
             model: 'gpt-4o',
             messages: [
                 {
@@ -54,7 +61,7 @@ export class AiToolService {
     }
 
     async generateInvoice(data: any) {
-        const response = await this.openai.chat.completions.create({
+        const response = await this.getClient().chat.completions.create({
             model: 'gpt-4o',
             messages: [
                 {
